@@ -28,6 +28,7 @@ pub use change::change_card;
 pub use check::verify;
 use check::{fallback_filesystem, read_only_check, remember_admission, CHECK_SECONDS};
 pub use repair::repair;
+pub(crate) use window::WRITE_HOLDERS;
 use window::{protect, PROTECT_OFF};
 pub use window::{window_expired, write_window, write_window_within};
 

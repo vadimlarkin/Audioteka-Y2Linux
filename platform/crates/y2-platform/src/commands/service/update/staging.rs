@@ -434,6 +434,10 @@ impl Staging<'_> {
             matches!(&channel.manifest_url, ManifestUrl::Text(u) if Some(u.as_str()) == url);
         let (Some(index), true, Source::Remote { hosts, .. }) = (&channel.index, shipped, &source)
         else {
+            if channel.require_index && matches!(&source, Source::Remote { .. }) {
+                let _ = fs::remove_dir(&self.incoming);
+                return Err(Raise::value("signed_release_index_required"));
+            }
             return Ok(ControlFlow::Continue((source, None)));
         };
         let hosts = hosts.clone();
@@ -446,7 +450,11 @@ impl Staging<'_> {
             match self.fetch_file(&listing, name, maximum) {
                 Ok(()) => {}
                 // No index published yet (a release made before it): the channel's manifest.
-                Err(Raise::Net(Net::Http { code: 404, .. })) if name == "releases.json" => {
+                Err(error @ Raise::Net(Net::Http { code: 404, .. })) if name == "releases.json" => {
+                    if channel.require_index {
+                        let _ = fs::remove_dir(&self.incoming);
+                        return Err(error);
+                    }
                     return Ok(ControlFlow::Continue((source, None)));
                 }
                 Err(error) => return Err(error),

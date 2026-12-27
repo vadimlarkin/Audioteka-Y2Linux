@@ -400,6 +400,16 @@ pub fn build(
             ));
             members.push((name.to_owned(), data));
         };
+    let codes = sync_codes(root);
+    if !codes.is_empty() {
+        add(
+            &mut index,
+            "audioteka.json",
+            Value::Object(codes).to_string().into_bytes(),
+            "sync status".into(),
+            false,
+        );
+    }
     let hardware = scrubber.value(&hardware(root), None);
     add(
         &mut index,
@@ -552,3 +562,40 @@ mod tests {
 #[cfg(test)]
 #[path = "build_tests.rs"]
 mod build_tests;
+
+fn sync_codes(root: &Root) -> Map<String, Value> {
+    // Never export arbitrary client strings, even if a diagnostic file is malformed.
+    let mut codes = Map::new();
+    for slot in ["service", "last", "charging"] {
+        let path = format!("/run/audioteka/{slot}.code");
+        if let Some((bytes, false)) = read_bytes(root, &path) {
+            let (stage, reason) = match bytes.as_slice() {
+                [stage, reason] => (*stage, *reason),
+                [stage @ 1..=24, reason @ 0..=96, 253, phase @ 1..=5, times @ ..]
+                    if slot != "service" && times.len() == 8 =>
+                {
+                    let ms: Vec<u16> = times
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|p| u16::from_be_bytes([p[0], p[1]]))
+                        .collect();
+                    if ms.iter().any(|v| *v > 30000) {
+                        continue;
+                    }
+                    let detail = serde_json::json!({
+                        "phase":phase, "queue_ms":ms[0], "run_ms":ms[1],
+                        "platform_ms":ms[2], "wifi_ms":ms[3]
+                    });
+                    codes.insert(format!("{slot}_guard"), detail);
+                    (*stage, *reason)
+                }
+                _ => continue,
+            };
+            if (1..=24).contains(&stage) && reason <= 96 {
+                codes.insert(slot.to_owned(), serde_json::json!([stage, reason]));
+            }
+        }
+    }
+    codes
+}

@@ -216,14 +216,14 @@
       ],
       "kernel_compatibility": "replaced with the release",
       "signature": "Ed25519",
-      "trust": "development",
+      "trust": "release",
       "rollback": "verified previous BOOTIMG and root; recovery on unconfirmed health",
       "health_deadline_seconds": 180,
       "physical_gate": "recovery entry, installation, interruption, readback and restore on the device",
       "experimental": false,
       "reason": "physical qualification of this exact candidate pending",
       "installer": "Y2 recovery image (RECOVERY) after power-off; MISC boot-recovery request",
-      "channel": "GitHub Releases (SchulzCode/Y2Linux), daily check, never automatic install"
+      "channel": "Audioteka OTA, daily check, manual install"
     },
     "automatic_bootimg_update": {
       "implemented": true,

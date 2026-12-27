@@ -180,3 +180,49 @@ fn progress_writes_at_most_five_times_a_second() {
     progress.close(); // twice is fine
     assert!(!fixture.exists(PROGRESS));
 }
+
+#[test]
+fn report_exports_only_bounded_sync_codes() {
+    let fixture = Fixture::new();
+    player::player(fixture.base());
+    fixture.mkdir("/run/audioteka");
+    std::fs::write(fixture.path("/run/audioteka/last.code"), [2, 19]).unwrap();
+    std::fs::write(fixture.path("/run/audioteka/charging.code"), [6, 25]).unwrap();
+    std::fs::write(fixture.path("/run/audioteka/service.code"), b"secret/path").unwrap();
+    let (data, _) = built(&fixture.root, "manual", "", None);
+    let members = player::members(&data);
+    let bytes = members
+        .iter()
+        .find(|(k, _)| k.ends_with("audioteka.json"))
+        .unwrap()
+        .1;
+    assert_eq!(
+        serde_json::from_slice::<Value>(bytes).unwrap(),
+        serde_json::json!({"last":[2,19],"charging":[6,25]})
+    );
+}
+
+#[test]
+fn report_exports_bounded_guard_times() {
+    let fixture = Fixture::new();
+    player::player(fixture.base());
+    fixture.mkdir("/run/audioteka");
+    std::fs::write(
+        fixture.path("/run/audioteka/last.code"),
+        [11, 83, 253, 3, 0, 9, 31, 64, 30, 0, 0, 0],
+    )
+    .unwrap();
+    std::fs::write(fixture.path("/run/audioteka/charging.code"), [6, 25]).unwrap();
+    std::fs::write(fixture.path("/run/audioteka/service.code"), b"secret/path").unwrap();
+    let (data, _) = built(&fixture.root, "manual", "", None);
+    let members = player::members(&data);
+    let bytes = members
+        .iter()
+        .find(|(k, _)| k.ends_with("audioteka.json"))
+        .unwrap()
+        .1;
+    assert_eq!(
+        serde_json::from_slice::<Value>(bytes).unwrap(),
+        serde_json::json!({"last":[11,83],"last_guard":{"phase":3,"queue_ms":9,"run_ms":8000,"platform_ms":7680,"wifi_ms":0},"charging":[6,25]})
+    );
+}
