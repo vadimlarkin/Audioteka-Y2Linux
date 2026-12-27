@@ -28,7 +28,7 @@ SHEET = [
     ('03-boot-60', 'boot: ~60 % (radios up)', 'splash', ['frame', 'conn_wifi']),
     ('04-boot-final-phase', 'boot: final startup phase', 'splash', ['frame', 'runtime_ready']),
     ('05-boot-handoff', 'hand-off: first Reborn frame', 'splash', ['frame', 'ready']),
-    ('06a-reveal-bar-out', 'reveal: bar and status out', 'quads', '03a-boot-fade-bar-out'),
+    ('06a-reveal-bar-out', 'reveal: light fades, underline remains', 'quads', '03a-boot-fade-bar-out'),
     ('06b-reveal-dissolve', 'reveal: wordmark lifts, UI in', 'quads', '03-boot-fade'),
     ('06c-reveal-almost', 'reveal: nearly done', 'quads', '03c-boot-fade-lift'),
     ('07-shutdown-saving', 'shutdown: saving', 'quads', '90-shutdown-b-saving'),

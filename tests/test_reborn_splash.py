@@ -282,30 +282,34 @@ int main(int argc,char **argv) {
         from PIL import Image
         self.assertEqual(self.picture('failure').tobytes(), Image.open(reference).convert('RGB').tobytes())
 
-    def test_subpixel_leading_edge_is_a_blend_and_nothing_else_changes(self):
+    def test_underline_and_light_follow_real_progress_without_trails(self):
         layout = self.layout()
         bar = layout['bar']
-        track, fill = bar['track'], bar['fill']
-        y = int(bar['y'])
-        # Before the leading dot appears (it needs three lit pixels) the edge pixel is a blend.
-        half = self.picture('mid', str(int(2.5 * 256)), 'fsck_complete').load()
-        x0 = int(bar['x'])
-        self.assertEqual(half[x0 + 1, y], tuple(fill.to_bytes(3, 'big')))
-        edge = half[x0 + 2, y]
-        low, high = tuple(track.to_bytes(3, 'big')), tuple(fill.to_bytes(3, 'big'))
-        self.assertTrue(all(min(l, h) <= e <= max(l, h) for l, e, h in zip(low, edge, high)) and edge not in (low, high))
-        self.assertEqual(half[x0 + 3, y], low)
-        self.assertEqual(half[x0 + 2, y + 1], edge, 'both rows of the thin bar agree')
-        # Later the dot rides the leading edge, in hard pixels over three rows either side.
-        later = self.picture('mid', str(int(36.5 * 256)), 'fsck_complete').load()
-        self.assertEqual(later[x0 + 36, y], tuple(fill.to_bytes(3, 'big')))
-        self.assertEqual(later[x0 + 36, y - 2], tuple(fill.to_bytes(3, 'big')))
-        self.assertEqual(later[x0 + 36 + 4, y - 2], tuple(int(bar_bg) for bar_bg in self.background_rgb(layout)))
+        self.assertEqual((bar['x'], bar['y'], bar['w'], bar['h']), (127, 252, 226, 2))
+        start = self.picture('frame', 'start')
+        self.assertEqual(start.crop((0, 210, 480, 250)).getbbox(), (127, 11, 353, 36))
+        self.assertEqual(start.getpixel((127, 252)), (48, 48, 48))
+        self.assertEqual(start.getpixel((0, 0)), (0, 0, 0))
+        for x in (4, 45, 70, 113, 215):
+            light = self.picture('mid', str(x * 256), 'ready')
+            tip = 127 + x
+            self.assertEqual(light.getpixel((tip, 253)), (255, 255, 255))
+            levels = [light.getpixel((tip, y))[0] for y in range(254, 265)]
+            self.assertGreater(len(set(levels)), 5)
+            self.assertEqual(levels, sorted(levels, reverse=True))
+            self.assertEqual(light.crop((0, 265, 480, 360)).getbbox(), None)
+            self.assertEqual(light.crop((tip + 20, 0, 480, 360)).tobytes(),
+                             start.crop((tip + 20, 0, 480, 360)).tobytes())
+        tokens = [p['token'] for p in layout['phases']]
+        self.assertEqual(self.picture('sweep', *tokens).tobytes(), self.picture('frame', 'ready').tobytes())
 
-    @staticmethod
-    def background_rgb(layout):
-        value = layout['background']
-        return (value >> 16 & 255, value >> 8 & 255, value & 255)
+    def test_fractional_motion_blends_the_light_on_both_rows(self):
+        left, mid, right = [self.picture('mid', str(int(x * 256)), 'ready') for x in (95, 95.5, 96)]
+        for y in (249, 252, 253, 256):
+            row = [image.getpixel((127 + 99, y))[0] for image in (left, mid, right)]
+            self.assertLess(row[0], row[1])
+            self.assertLess(row[1], row[2])
+            self.assertAlmostEqual(row[1], (row[0] + row[2]) / 2, delta=1)
 
     def test_no_yellow_and_only_the_current_bar_state_is_drawn(self):
         gold = {(0xe7, 0xc9, 0x8b), (0xff, 0xe2, 0xa4), (0x7d, 0x63, 0x37)}
