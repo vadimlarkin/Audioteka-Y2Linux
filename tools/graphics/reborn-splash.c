@@ -3,8 +3,8 @@
  * framebuffer-console rendering, shell backend, radio or storage operations.
  * /run and /dev directory fds survive initramfs switch_root/mount moves.
  *
- * It shows the Reborn wordmark, one thin bar and one status line. The bar and
- * status follow real startup milestones: producers (the initramfs, Reborn)
+ * The light follows the underline through real startup milestones.
+ * Producers (the initramfs, Reborn)
  * write a milestone name to /run/reborn-splash/phase; names map to coarse bar
  * positions through the generated table in reborn-splash-mark.h. The bar only
  * moves forward, never advances on a timer and redraws only while it moves.
@@ -38,7 +38,7 @@
 #define TIMEOUT_MS 60000
 #define HANDOFF_MS 3000
 #define BG RB_BG
-/* The bar glides at least 1/4 px per tick and a quarter-eighth of its distance. */
+/* Glide to the target in fixed-point pixel units. */
 #define FILL_UNIT 256u
 #define TICK_MS 33
 static int dirfd = -1, devfd = -1, logfd = -1, journal = -1;
@@ -213,7 +213,7 @@ static bool progress_report(Progress *p, const char *name) {
 /* One animation tick toward the target; false once there. */
 static bool progress_step(Progress *p) {
     if (p->shown >= p->target) return false;
-    unsigned delta = p->target - p->shown, step = delta / 8;
+    unsigned delta = p->target - p->shown, step = delta / 7;
     if (step < FILL_UNIT / 4) step = FILL_UNIT / 4;
     p->shown = delta <= step ? p->target : p->shown + step;
     return true;
@@ -231,38 +231,36 @@ static uint32_t mix(uint32_t from, uint32_t to, unsigned level /* 0..255 */) {
     }
     return out;
 }
-/* The hairline track with its fill from the left and a small leading dot; the
- * leading pixel is blended so the fill advances smoothly in sub-pixel steps.
- * The rows around the bar are cleared first so the dot leaves no trail. */
+/* Interpolate two columns of the soft light at the subpixel fill position. */
+static unsigned light_alpha(unsigned y, unsigned x, unsigned fraction) {
+    unsigned a = x < RB_LIGHT_W ? rb_light[y][x] : 0;
+    unsigned b = x ? rb_light[y][x - 1] : 0;
+    return (a * (FILL_UNIT - fraction) + b * fraction + FILL_UNIT / 2) / FILL_UNIT;
+}
+
+/* Rebuild just the moving band. Its upper edge includes the feet of Д:
+ * restoring the fixed backdrop prevents streaks and preserves those pixels.
+ * The first UI frame takes over the light at full width and fades it out. */
 static void bar(Display *d, unsigned shown) {
+    if (!d->pixels || d->width < 480 || d->height < 360) return;
     unsigned ox = (d->width - 480) / 2, oy = (d->height - 360) / 2;
     unsigned whole = shown / FILL_UNIT, fraction = shown % FILL_UNIT;
-    unsigned top = RB_BAR_Y - 2, bottom = RB_BAR_Y + RB_BAR_H + 2;
-    for (unsigned row = top; row < bottom; row++) {
-        uint32_t *p = (uint32_t *)(d->pixels + (size_t)(oy + row) * d->pitch) + ox + RB_BAR_X - 3;
-        for (unsigned x = 0; x < RB_BAR_W + 6; x++) p[x] = BG;
+    unsigned width = RB_BAR_W + RB_LIGHT_W;
+    for (unsigned y = 0; y < RB_LIGHT_H; y++) {
+        uint32_t *row = (uint32_t *)(d->pixels + (size_t)(oy + RB_TOP + y) * d->pitch) + ox + RB_LEFT;
+        bool line = RB_TOP + y >= RB_BAR_Y && RB_TOP + y < RB_BAR_Y + RB_BAR_H;
+        for (unsigned x = 0; x < width; x++) {
+            uint32_t rgb = 0x010101u * rb_backdrop[y * width + x];
+            unsigned pos = x + RB_LEFT - RB_BAR_X;
+            if (line && pos < RB_BAR_W) {
+                rgb = pos < whole ? RB_BAR_FILL : RB_BAR_TRACK;
+                if (pos == whole && fraction) rgb = mix(RB_BAR_TRACK, RB_BAR_FILL, fraction);
+            }
+            if (shown && x >= whole && x - whole <= RB_LIGHT_W)
+                rgb = mix(rgb, RB_BAR_FILL, light_alpha(y, x - whole, fraction));
+            row[x] = rgb;
+        }
     }
-    for (unsigned row = 0; row < RB_BAR_H; row++) {
-        uint32_t *p = (uint32_t *)(d->pixels + (size_t)(oy + RB_BAR_Y + row) * d->pitch) + ox + RB_BAR_X;
-        for (unsigned x = 0; x < RB_BAR_W; x++)
-            p[x] = x < whole ? RB_BAR_FILL : x == whole && fraction ? mix(RB_BAR_TRACK, RB_BAR_FILL, fraction) : RB_BAR_TRACK;
-    }
-    if (whole < 3 || whole >= RB_BAR_W) return;
-    /* The dot is hard-edged pixels (offset, width per row), the same table
-     * Reborn's boot screen draws, so the hand-off is pixel-identical. */
-    static const unsigned char dot[6][2] = {{2, 2}, {1, 4}, {0, 6}, {0, 6}, {1, 4}, {2, 2}};
-    for (unsigned row = 0; row < 6; row++) {
-        uint32_t *p = (uint32_t *)(d->pixels + (size_t)(oy + RB_BAR_Y - 2 + row) * d->pitch) + ox + RB_BAR_X + whole - 3 + dot[row][0];
-        for (unsigned x = 0; x < dot[row][1]; x++) p[x] = RB_BAR_FILL;
-    }
-}
-static void status(Display *d, unsigned phase) {
-    unsigned ox = (d->width - 480) / 2, oy = (d->height - 360) / 2;
-    rect(d, ox + RB_LABEL_X, oy + RB_LABEL_Y, RB_LABEL_W, RB_LABEL_H, BG);
-    blit(d, &rb_labels[rb_phases[phase].label]);
-}
-static bool label_changed(unsigned from, unsigned to) {
-    return rb_phases[from].label != rb_phases[to].label;
 }
 static void draw(Display *d, const Progress *p, bool failure) {
     if (!d->pixels || d->width < 480 || d->height < 360) return;
@@ -272,7 +270,6 @@ static void draw(Display *d, const Progress *p, bool failure) {
         for (unsigned i = 0; i < RB_FAILURE_LABEL_COUNT; i++) blit(d, &rb_labels[rb_failure_labels[i]]);
     } else {
         bar(d, p->shown);
-        status(d, p->phase);
     }
 }
 /* POWER-FINAL-20: the first SetCrtc re-initialises the DSI link while LK's
@@ -367,8 +364,6 @@ static int serve(int listener, int notify, unsigned timeout, bool test) {
                         if (!released && painted) { draw(&d,&progress,true); }
                     } else if (progress.phase!=before) {
                         tick=now; progressed=now;
-                        if (!released && painted && !failure && label_changed(before,progress.phase))
-                            status(&d,progress.phase);
                     }
                 } else if (strcmp(reported,ignored) && phase_find(reported)!=(int)progress.phase) {
                     /* Unknown, or earlier than the furthest milestone: ignored once. */
@@ -413,16 +408,13 @@ static int serve(int listener, int notify, unsigned timeout, bool test) {
                 used+=(size_t)n; request[used]=0;
                 if (strchr(request,'\n')) {
                     bool ready=!client_ready && !strcmp(request,"READY 1\n");
-                    /* Complete the bar and status, then release: the first
+                    /* Complete the underline, then release: the first
                      * Reborn frame is exactly this screen. No further wait. */
                     if (ready && !released) {
-                        unsigned before=progress.phase; bool failed=failure;
+                        bool failed=failure;
                         progress_finish(&progress); failure=false; check_phase=false;
                         if (painted && failed) draw(&d,&progress,false);
-                        else if (painted) {
-                            bar(&d,progress.shown);
-                            if (label_changed(before,progress.phase)) status(&d,progress.phase);
-                        }
+                        else if (painted) bar(&d,progress.shown);
                     }
                     /* A timed-out renderer can still own DRM master. Accept
                      * its new handshake while keeping the splash FB alive;

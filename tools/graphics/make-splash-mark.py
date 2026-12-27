@@ -2,11 +2,11 @@
 """Generate reborn-splash-mark.h from Reborn's boot layout.
 
 The early splash must hand off to Reborn without a visible change, so every
-image it shows (the wordmark and each status line) is rendered from Reborn's own
+image it shows (the wordmark and failure text) is rendered from Reborn's own
 boot-screen quads by Reborn's preview rasterizer, not redrawn here. Only the
 region that differs from the background is stored, run-length encoded as
 RGB888. The bar is drawn by the splash itself so it can fill smoothly; its
-geometry and colours, the startup phase table (milestone name, status line,
+geometry and colours, the startup phase table (milestone name,
 coarse bar position) and the failure milestones come from the same layout.
 
 Input is `boot-layout.json`, written by Y2Reborn's `reborn-preview`
@@ -63,6 +63,30 @@ def c_string(value):
     return json.dumps(value)
 
 
+def glow_tables(layout, render, background):
+    """Sample the artist's mask and the immutable pixels under the moving light."""
+    bar = layout['bar']
+    x, y, w, h = (int(bar[key]) for key in ('x', 'y', 'w', 'h'))
+    quad, = layout['glint']
+    left, top, gw, gh = (int(quad[key]) for key in ('x', 'y', 'w', 'h'))
+    right, bottom = left + w + gw, top + gh
+    if not (0 <= left <= x and x + w <= right <= 480 and 0 <= top <= y and y + h <= bottom <= 360):
+        raise SystemExit('glint crosses the display edge')
+    if left * 2 + gw != x * 2 or top * 2 + gh != y * 2 + h or any(background):
+        raise SystemExit('expected a centred light on black')
+    light = render(layout['glint'], background).crop((left, top, left + gw, bottom)).convert('L')
+    backdrop = render(layout['mark'], background).crop((left, top, right, bottom)).convert('L')
+    # Only the descenders of the Cyrillic wordmark intersect this band.
+    entries = [f'    [{i}] = {v},' for i, v in enumerate(backdrop.tobytes()) if v]
+    mask = [', '.join(map(str, light.crop((0, row, gw, row + 1)).tobytes())) for row in range(gh)]
+    return (f'#define RB_LIGHT_W {gw}u\n#define RB_LIGHT_H {gh}u\n'
+            f'#define RB_LEFT {left}u\n#define RB_TOP {top}u\n'
+            'static const unsigned char rb_light[RB_LIGHT_H][RB_LIGHT_W] = {\n    {'
+            + '},\n    {'.join(mask) + '}\n};\n'
+            'static const unsigned char rb_backdrop[RB_LIGHT_H * (RB_BAR_W + RB_LIGHT_W)] = {\n'
+            + '\n'.join(entries or ['    0']) + '\n};\n')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('layout', type=Path)
@@ -87,14 +111,9 @@ def main():
     texts = {}
     for entry in layout['labels']:
         texts[(entry['text'], entry['y'])] = encode(render(entry['quads'], background), background)
-    status_y = min(y for _, y in texts)
-    status = [image for (text, y), image in texts.items() if y == status_y]
-    band = (min(i['x'] for i in status), min(i['y'] for i in status),
-            max(i['x'] + i['w'] for i in status), max(i['y'] + i['h'] for i in status))
-    # The status band must not overlap the bar or the wordmark.
     bar = layout['bar']
-    if band[1] <= bar['y'] + bar['h'] or band[1] <= mark['y'] + mark['h']:
-        raise SystemExit('status band overlaps the bar or wordmark')
+    if min(i['y'] for i in texts.values()) <= mark['y'] + mark['h']:
+        raise SystemExit('failure text overlaps the mark')
 
     images, blob = [], []
 
@@ -106,7 +125,6 @@ def main():
     label_index = {}
     for key, image in texts.items():
         label_index[key] = add(image)
-    status_labels = {text: label_index[(text, y)] for (text, y) in texts if y == status_y}
     failure = [label_index[(line['text'], line['y'])] for line in layout['failure_lines']]
 
     lines = [', '.join(f'0x{v:02x}' for v in blob[i:i + 16]) for i in range(0, len(blob), 16)]
@@ -114,7 +132,7 @@ def main():
         f'    {{{image["x"]}u, {image["y"]}u, {image["w"]}u, {image["h"]}u, {offset}u, {len(image["data"])}u}}'
         for image, offset in images)
     phase_rows = ',\n'.join(
-        f'    {{{c_string(p["token"])}, {p["fill_permille"]}u, {status_labels[p["label"]]}u}}' for p in phases)
+        f'    {{{c_string(p["token"])}, {p["fill_permille"]}u}}' for p in phases)
     failure_tokens = ', '.join(c_string(t) for t in layout['failure_tokens'])
     rgb = lambda v: f'0x{v:06x}u'
     args.output.write_text(
@@ -127,10 +145,9 @@ def main():
         f'#define RB_BAR_X {int(bar["x"])}u\n#define RB_BAR_Y {int(bar["y"])}u\n'
         f'#define RB_BAR_W {int(bar["w"])}u\n#define RB_BAR_H {int(bar["h"])}u\n'
         f'#define RB_BAR_TRACK {rgb(bar["track"])}\n#define RB_BAR_FILL {rgb(bar["fill"])}\n'
-        f'#define RB_LABEL_X {band[0]}u\n#define RB_LABEL_Y {band[1]}u\n'
-        f'#define RB_LABEL_W {band[2] - band[0]}u\n#define RB_LABEL_H {band[3] - band[1]}u\n'
-        'typedef struct { unsigned short x, y, w, h; unsigned offset, length; } rb_image;\n'
-        'typedef struct { const char *token; unsigned short fill; unsigned char label; } rb_phase;\n'
+        + glow_tables(layout, render, background)
+        + 'typedef struct { unsigned short x, y, w, h; unsigned offset, length; } rb_image;\n'
+        'typedef struct { const char *token; unsigned short fill; } rb_phase;\n'
         'static const unsigned char rb_art_rle[] = {\n    ' + ',\n    '.join(lines) + '\n};\n'
         'static const rb_image rb_images[] = {\n' + image_rows + '\n};\n'
         f'#define rb_mark rb_images[{mark_index}]\n'
