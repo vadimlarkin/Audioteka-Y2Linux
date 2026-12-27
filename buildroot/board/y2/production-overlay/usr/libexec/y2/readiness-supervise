@@ -1,2 +1,0 @@
-#!/bin/sh
-exec /usr/libexec/y2/platform-supervise readiness service-daemon
