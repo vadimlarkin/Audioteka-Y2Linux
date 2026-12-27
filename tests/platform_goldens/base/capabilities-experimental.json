@@ -395,7 +395,7 @@
     "reason": "physical qualification pending"
    },
    "ota": {
-    "channel": "GitHub Releases (SchulzCode/Y2Linux), daily check, never automatic install",
+    "channel": "Audioteka OTA, daily check, manual install",
     "enabled": true,
     "experimental": false,
     "health_deadline_seconds": 180,
@@ -412,7 +412,7 @@
      "Y2ROOT",
      "RECOVERY"
     ],
-    "trust": "development"
+    "trust": "release"
    },
    "power_observation": {
     "enabled": true,

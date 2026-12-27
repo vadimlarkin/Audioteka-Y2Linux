@@ -917,6 +917,15 @@ fn a_healthy_card_is_read_only_between_writes() {
     );
     assert!(card.called(&["mount", "-o", "remount,rw", "/media/sd"]));
     assert_eq!(card.sd()["writable"], true);
+    // A background download must not close Reborn's concurrent playlist write.
+    assert_eq!(
+        card.window("audioteka", 60, false)["holders"],
+        json!(["audioteka", "reborn"])
+    );
+    assert_eq!(
+        card.window("audioteka", 60, true)["holders"],
+        json!(["reborn"])
+    );
     // A second writer keeps it open after the first ends.
     card.window("report", 60, false);
     assert_eq!(card.window("reborn", 60, true)["writable"], true);
@@ -1413,4 +1422,41 @@ fn the_switch_reads_off_unless_it_says_on() {
     card.fixture
         .put_json(lend::SETTING, &json!({"enabled": true}));
     assert!(lend::enabled(card.root()));
+}
+
+#[test]
+fn audioteka_dispatches_through_the_player_cli() {
+    use crate::cli::{parse, Outcome as Parsed};
+    let card = Card::protected();
+    let invoke = |holder: &str, release: bool| {
+        let mut args = vec!["media", "write", "--holder", holder, "--seconds", "90"];
+        if release {
+            args.push("--release");
+        }
+        let Parsed::Parsed(canonical) = parse(&args) else {
+            panic!("unexpected parse error")
+        };
+        let tokens: Vec<_> = canonical.iter().map(String::as_str).collect();
+        let reply = crate::commands::route(&tokens).expect("media route")(card.root()).unwrap();
+        assert_eq!(reply.code, 0);
+        serde_json::from_str::<Value>(&reply.stdout).unwrap()
+    };
+    assert!(matches!(
+        parse(&["media", "write", "--holder", "unknown"]),
+        Parsed::Error(_)
+    ));
+    assert!(crate::commands::route(&["media", "write", "--holder", "unknown"]).is_none());
+    assert_eq!(invoke("audioteka", false)["writable"], true);
+    card.clock.advance(50_000_000_000);
+    assert_eq!(invoke("audioteka", false)["holders"], json!(["audioteka"]));
+    card.clock.advance(45_000_000_000);
+    protect(card.root()).unwrap();
+    assert_eq!(card.sd()["writable"], true);
+    assert_eq!(
+        invoke("reborn", false)["holders"],
+        json!(["audioteka", "reborn"])
+    );
+    assert_eq!(invoke("audioteka", true)["holders"], json!(["reborn"]));
+    assert_eq!(card.sd()["writable"], true);
+    assert_eq!(invoke("reborn", true)["writable"], false);
 }

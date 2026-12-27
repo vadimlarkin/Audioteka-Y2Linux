@@ -14,8 +14,8 @@ use std::os::unix::fs::OpenOptionsExt;
 use y2p_contract::update::{DownloadPhase, DownloadProgress};
 use y2p_core::lenient;
 
-/// The release channel: the shipped one, with the owner's `name` and `manifest_url` from
-/// /data/updates/channel.json where it names them. Redirects go only to the shipped hosts.
+/// The shipped channel, or the owner's `name` and `manifest_url` where overrides are permitted.
+/// Redirects go only to the shipped hosts.
 pub(super) struct Channel {
     /// Shown as `update status`'s `channel` (none without one).
     pub(super) name: Option<String>,
@@ -23,6 +23,8 @@ pub(super) struct Channel {
     pub(super) allowed_redirect_hosts: Vec<String>,
     /// The shipped channel's signed release index, unless the owner names a manifest of their own.
     pub(super) index: Option<ReleaseIndex>,
+    /// A fixed channel may only fetch releases authenticated by its signed index.
+    pub(super) require_index: bool,
 }
 
 /// Where the channel's signed release index lies (`releases.json`, `releases.sig`) and where one
@@ -76,11 +78,20 @@ struct ChannelFile {
     index_url: Option<Value>,
     #[serde(deserialize_with = "lenient::present")]
     release_url: Option<Value>,
+    #[serde(deserialize_with = "lenient::present")]
+    require_index: Option<Value>,
 }
 
 pub(super) fn channel(root: &Root) -> Channel {
     let shipped: ChannelFile = lenient::read(root.json_object(CHANNEL));
-    let owner: ChannelFile = lenient::read(root.json_object("/data/updates/channel.json"));
+    let require_index = shipped.require_index == Some(Value::Bool(true));
+    // Preserve the owner's saved channel for rollback, but do not use a previous channel's URL
+    // when the new firmware requires the shipped signed index.
+    let owner: ChannelFile = if require_index {
+        ChannelFile::default()
+    } else {
+        lenient::read(root.json_object("/data/updates/channel.json"))
+    };
     // An owner's own manifest is read as before: the index names only the shipped channel's releases.
     let index = match (
         &owner.manifest_url,
@@ -111,6 +122,7 @@ pub(super) fn channel(root: &Root) -> Channel {
             .filter(|hosts| hosts.iter().all(|h| !h.is_empty()))
             .unwrap_or_default(),
         index,
+        require_index,
     }
 }
 

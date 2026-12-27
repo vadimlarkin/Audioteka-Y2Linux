@@ -2,20 +2,11 @@
   "schema": 1,
   "keys": [
     {
-      "id": "platform-v1-development-20260923",
-      "purpose": "development",
-      "status": "active",
-      "public_key_hex": "7fc854750abbc8a94104832207db767fbc433eaf855b21c16006d8f296fa03e2",
-      "minimum_sequence": 1,
-      "maximum_sequence": 2147483647,
-      "allow_downgrade": true
-    },
-    {
-      "id": "platform-v1-release-20261015",
+      "id": "audioteka-release-01",
       "purpose": "release",
       "status": "active",
-      "public_key_hex": "eb4ea600d34563f047fa6654380ef4e35ba32c7418209e749b2b7e326ef31e09",
-      "minimum_sequence": 3500,
+      "public_key_hex": "748b28c193d9b67e1a96fd4ba0676f1c293755c66e15d5889f629e2ddc4b2a75",
+      "minimum_sequence": 23000,
       "maximum_sequence": 2147483647,
       "allow_downgrade": false
     }

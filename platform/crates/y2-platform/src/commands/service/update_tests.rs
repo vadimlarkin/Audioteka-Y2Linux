@@ -1064,6 +1064,13 @@ fn indexed(fixture: &Fixture) {
     fixture.put_json("/run/y2/network.json", &json!({"state": "Online"}));
 }
 
+fn strict_indexed(fixture: &Fixture) {
+    indexed(fixture);
+    let mut definition = fixture.json(CHANNEL);
+    definition["require_index"] = json!(true);
+    fixture.put_json(CHANNEL, &definition);
+}
+
 /// The core's verdict on a signed index offering `tag` (sequence, manifest hash), with `withdrawn`.
 fn index_answer(tag: &str, sequence: i64, sha: &str, withdrawn: &[i64]) -> (Vec<String>, Outcome) {
     let withdrawn: Vec<Value> = withdrawn.iter().map(|s| json!({"sequence": s})).collect();
@@ -1121,7 +1128,7 @@ fn a_check_takes_the_release_the_signed_index_names_from_its_tag() {
     let mut io = Fake::default();
     io.clock(true, true);
     let fixture = policy();
-    indexed(&fixture);
+    strict_indexed(&fixture);
     volume(&fixture);
     let package = package(&fixture, "test-v1", 4096);
     let urls = serving(&mut io, &package, true);
@@ -1277,4 +1284,93 @@ fn a_channel_without_an_index_yet_reads_its_manifest_as_before() {
     );
     let offered = fixture.json("/data/updates/download.json");
     assert!(offered.get("tag").is_none());
+}
+
+#[test]
+fn a_strict_channel_ignores_saved_channel_overrides_without_deleting_them() {
+    let fixture = policy();
+    strict_indexed(&fixture);
+    let owner = json!({"name": "old", "manifest_url": "https://example.org/manifest.json"});
+    fixture.put_json("/data/updates/channel.json", &owner);
+    let value = channel(&fixture.root);
+    assert!(value.require_index);
+    assert_eq!(value.name.as_deref(), Some("stable"));
+    assert!(matches!(value.manifest_url, ManifestUrl::Text(url) if url == URL));
+    assert!(value.index.is_some());
+    assert_eq!(fixture.json("/data/updates/channel.json"), owner);
+}
+
+#[test]
+fn a_strict_channel_refuses_a_missing_index_without_fetching_a_manifest() {
+    let _serial = serial();
+    let mut io = Fake::default();
+    io.clock(true, true);
+    let fixture = policy();
+    strict_indexed(&fixture);
+    volume(&fixture);
+    let package = package(&fixture, "test-v1", 4096);
+    let urls = serving(&mut io, &package, false);
+    let (result, calls) = answering(&fixture, vec![blkid()], |root| {
+        stage(root, &io, None, Some(URL), true, None)
+    });
+    assert!(result.is_err());
+    assert!(!asked(&calls, "check-manifest"));
+    assert_eq!(urls.borrow().as_slice(), [INDEX_URL]);
+    assert!(fixture.root.glob("/data/updates/.incoming-*").is_empty());
+}
+
+#[test]
+fn a_strict_channel_refuses_an_explicit_remote_url_outside_its_signed_index() {
+    let _serial = serial();
+    let mut io = Fake::default();
+    io.clock(true, true);
+    let fixture = policy();
+    strict_indexed(&fixture);
+    volume(&fixture);
+    let package = package(&fixture, "test-v1", 4096);
+    let urls = serving(&mut io, &package, true);
+    let (result, calls) = answering(&fixture, vec![blkid()], |root| {
+        stage(
+            root,
+            &io,
+            None,
+            Some("https://example.org/manifest.json"),
+            true,
+            None,
+        )
+    });
+    assert_eq!(
+        result.err().unwrap().text(),
+        "signed_release_index_required"
+    );
+    assert!(!asked(&calls, "check-manifest"));
+    assert!(urls.borrow().is_empty());
+    assert!(fixture.root.glob("/data/updates/.incoming-*").is_empty());
+}
+
+#[test]
+fn a_strict_channel_with_an_incomplete_index_definition_is_refused() {
+    let _serial = serial();
+    let mut io = Fake::default();
+    io.clock(true, true);
+    let fixture = policy();
+    strict_indexed(&fixture);
+    let mut definition = fixture.json(CHANNEL);
+    definition
+        .as_object_mut()
+        .unwrap()
+        .shift_remove("release_url");
+    fixture.put_json(CHANNEL, &definition);
+    volume(&fixture);
+    let package = package(&fixture, "test-v1", 4096);
+    let urls = serving(&mut io, &package, true);
+    let (result, calls) = answering(&fixture, vec![blkid()], |root| {
+        stage(root, &io, None, Some(URL), true, None)
+    });
+    assert_eq!(
+        result.err().unwrap().text(),
+        "signed_release_index_required"
+    );
+    assert!(!asked(&calls, "check-manifest"));
+    assert!(urls.borrow().is_empty());
 }

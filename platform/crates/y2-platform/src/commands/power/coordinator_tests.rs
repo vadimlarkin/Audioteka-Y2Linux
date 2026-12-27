@@ -22,6 +22,7 @@ fn answers(succeed: bool) -> Answers {
     let stage = |name| ["/usr/sbin/y2-platform", "boot-stage", name];
     let argvs: Vec<Vec<&str>> = vec![
         stage("shutdown_pending").to_vec(),
+        vec!["/etc/init.d/S89audioteka", "stop"],
         vec!["/etc/init.d/S90reborn", "stop"],
         vec!["/usr/sbin/y2-platform", "time-remember"],
         vec!["/bin/busybox", "sync"],
@@ -346,6 +347,31 @@ fn shutdown_steps_reach_pmsg_and_stage_writes_get_three_seconds() {
         })
         .collect();
     assert_eq!(radio, expected.iter().collect::<Vec<_>>());
+}
+
+#[test]
+fn optional_audioteka_stops_before_reborn_and_failure_preserves_shutdown() {
+    for succeeds in [true, false] {
+        let (fixture, clock) = player(succeeds);
+        fixture.put("/etc/init.d/S89audioteka", "#!/bin/sh\n");
+        let mut c = Coordinator::new(&fixture.root);
+        request(&mut c, "poweroff", "user", 3);
+        expire(&c, &clock);
+        let calls = execute(&mut c, &fixture);
+        let index = calls
+            .iter()
+            .position(|(argv, _)| argv == &["/etc/init.d/S89audioteka", "stop"])
+            .unwrap();
+        assert_eq!(calls[index].1, 3.0);
+        assert_eq!(calls[index + 1].0, ["/etc/init.d/S90reborn", "stop"]);
+        let expected = if succeeds {
+            passed()
+        } else {
+            refused("injected_failure")
+        };
+        assert_eq!(stop_result(&c, "S89audioteka"), expected);
+        assert_eq!(last(&calls), ["/bin/busybox", "poweroff"]);
+    }
 }
 
 #[test]

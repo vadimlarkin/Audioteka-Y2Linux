@@ -138,6 +138,16 @@ impl Coordinator {
         if !self.intent.as_ref().is_some_and(|i| i.ready()) {
             results.push(("backlight_early".into(), backlight_off(&self.root)));
         }
+        // The owner-local service is optional. Stop it before Reborn or the
+        // network, with the same bounded budget as the player stop.
+        if self.root.path("/etc/init.d/S89audioteka").is_file() {
+            let audioteka = self.step(
+                "S89audioteka",
+                Some(&["/etc/init.d/S89audioteka", "stop"]),
+                3.0,
+            );
+            results.push(("S89audioteka".into(), audioteka));
+        }
         let reborn = self.step("S90reborn", Some(&["/etc/init.d/S90reborn", "stop"]), 3.0);
         results.push(("S90reborn".into(), reborn));
         // Stop/reap failure cannot extend the battery grace indefinitely.
