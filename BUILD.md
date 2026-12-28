@@ -1,16 +1,16 @@
-# Audioteka 24100 · Innioasis Y2
+# Audioteka 24200 · Innioasis Y2
 
-The Y2Linux source revision is 4582ae6c71e423fbc6b14bf4bb43cf3ddf3c8ffa. The Y2Reborn source revision is 43519c38db526cee14a69b2d6065a642661c6794. This export includes the production sources, build scripts, artwork, pinned Rust dependencies and the Go overlay sources. It omits Git history, prebuilt Go executables, development media fixtures, raw hardware observations, the web site and personal data. Local snapshot IDs and build timestamps will differ.
+The Y2Linux source revision is fcce2ba37c47bc897fbda0e951696cb6eefcff4d. The Y2Reborn source revision is 4a7d26bfc4611327f6e4d6cda2c28291336e971b. This export includes the production sources, build scripts, artwork, pinned Rust dependencies and the Go overlay sources. It omits Git history, prebuilt Go executables, development media fixtures, raw hardware observations, the web site and personal data. Local snapshot IDs and build timestamps will differ.
 
-Use a Linux x86-64 build host with Git, bubblewrap, Go 1.27.5, Rust 1.99.0 and the cross-build prerequisites in the paired projects. Put dependencies-24100.tar alongside this file. From the extracted source directory run
+Use a Linux x86-64 build host with Git, bubblewrap, Go 1.27.5, Rust 1.99.0 and the cross-build prerequisites in the paired projects. Put dependencies-24200.tar alongside this file. From the extracted source directory run
 
     bash build-generic.sh
     cp -a generic-overlay/. Y2Linux/buildroot/board/y2/production-overlay/
     for repo in Y2Linux Y2Reborn; do
-      (cd "$repo" && git init && git add -f . && git commit -m 'Local 24100 source snapshot') || exit 1
+      (cd "$repo" && git init && git add -f . && git commit -m 'Local 24200 source snapshot') || exit 1
     done
     mkdir -p Y2Linux/.cache
-    tar -xf dependencies-24100.tar -C Y2Linux/.cache
+    tar -xf dependencies-24200.tar -C Y2Linux/.cache
     (cd Y2Linux/.cache && sha256sum -c ../../evidence/source-cache.sha256)
     cd Y2Linux
     python3 tools/production/build.py --public --output out/audioteka-build
