@@ -1,18 +1,18 @@
-# Audioteka 24400 · Innioasis Y2
+# Audioteka 24500 · Innioasis Y2
 
-The Y2Linux source revision is 32b5719412fc9b441e8aab7997d86ca3bfcdef2b. The Y2Reborn source revision is 9915d3e9df23804099236ef066d675749c3d3525. This export includes the production sources, build scripts, artwork, pinned Rust dependencies and the Go overlay sources. It omits Git history, prebuilt Go executables, development media fixtures, raw hardware observations, the web site and personal data. Local snapshot IDs and build timestamps will differ.
+The Y2Linux source revision is 6437e2a858a9727cdf472c0f4992baf4fb2d2c12. The Y2Reborn source revision is a4bc42500e9ec97840b345dd0a38a06961d9fa93. This export includes the production sources, build scripts, artwork, pinned Rust dependencies and the Go overlay sources. It omits Git history, prebuilt Go executables, development media fixtures, raw hardware observations, the web site and personal data. Local snapshot IDs and build timestamps will differ.
 
-Use a Linux x86-64 build host with Git, bubblewrap, Go 1.27.5, Rust 1.99.0 and the cross-build prerequisites in the paired projects. Put dependencies-24400.tar alongside this file. From the extracted source directory run
+Use a Linux x86-64 build host with Git, bubblewrap, Go 1.27.5, Rust 1.99.0 and the cross-build prerequisites in the paired projects. Put dependencies-24500.tar alongside this file. From the extracted source directory run
 
     bash build-generic.sh
     mkdir -p Y2Reborn/assets/fixtures
     touch Y2Reborn/assets/fixtures/.keep
     cp -a generic-overlay/. Y2Linux/buildroot/board/y2/production-overlay/
     for repo in Y2Linux Y2Reborn; do
-      (cd "$repo" && git init && git add -f . && git commit -m 'Local 24400 source snapshot') || exit 1
+      (cd "$repo" && git init && git add -f . && git commit -m 'Local 24500 source snapshot') || exit 1
     done
     mkdir -p Y2Linux/.cache
-    tar -xf dependencies-24400.tar -C Y2Linux/.cache
+    tar -xf dependencies-24500.tar -C Y2Linux/.cache
     (cd Y2Linux/.cache && sha256sum -c ../../evidence/source-cache.sha256)
     cd Y2Linux
     python3 tools/production/build.py --public --output out/audioteka-build
